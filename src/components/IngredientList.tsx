@@ -17,6 +17,7 @@ interface IngredientListProps {
   isSyncing: boolean;
   syncError: string | null;
   setSyncError: (error: string | null) => void;
+  setGlobalLoading: (loading: boolean, message?: string) => void;
 }
 
 export function IngredientList({
@@ -28,6 +29,7 @@ export function IngredientList({
   isSyncing,
   syncError,
   setSyncError,
+  setGlobalLoading,
 }: IngredientListProps) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(false);
@@ -36,7 +38,7 @@ export function IngredientList({
     if (!confirm('スプレッドシートから最新データを読み込みますか？\n現在のリストは上書きされます。')) {
       return;
     }
-
+    setGlobalLoading(true, '最新のアイテムデータを取得中...');
     setIsLoading(true);
     setSyncError(null);
     try {
@@ -50,6 +52,7 @@ export function IngredientList({
       console.error('読み込みエラー:', error);
       setSyncError('スプレッドシートからの読み込みに失敗しました。');
     } finally {
+      setGlobalLoading(false);
       setIsLoading(false);
     }
   };

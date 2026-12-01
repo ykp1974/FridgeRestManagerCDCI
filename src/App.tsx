@@ -10,10 +10,11 @@ import { CategoryList } from './components/CategoryList';
 
 function App() {
   const { ingredients, error, addIngredient, removeIngredient, setIngredients } = useLocalStorage();
-  const [filterCategory, setFilterCategory] = useState<Category>('すべて'); 
+  const [filterCategory, setFilterCategory] = useState<Category>('すべて');
   const [fetchedCategories, setFetchedCategories] = useState<FetchedCategory[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isInitialLoading, setIsInitialLoading] = useState(false); // 読み込み中フラグ
+  const [loadingMessage, setLoadingMessage] = useState('読み込み中...');
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [saveToastItemName, setSaveToastItemName] = useState<string | null>(null);
@@ -67,7 +68,7 @@ function App() {
     setFetchedCategories(categories);
     setIsLoading(false);
   }, []);
-  
+
 
   // 1. 起動済みかどうかを管理するフラグ（useRefを使用）
   const isInitialMount = useRef(true);
@@ -95,11 +96,17 @@ function App() {
     initData();
   }, [setIngredients, showMsg]);
 
+  const setGlobalLoading = useCallback((loading: boolean, message?: string) => {
+    if (message) setLoadingMessage(message);
+    setIsInitialLoading(loading);
+  }, []);
+
   const handleSync = useCallback(async () => {
     if (saveToastTimerRef.current !== null) {
       window.clearTimeout(saveToastTimerRef.current);
       saveToastTimerRef.current = null;
     }
+    setGlobalLoading(true, 'スプレッドシートに保存中...');
     setIsSyncing(true);
     setSyncError(null);
     try {
@@ -112,8 +119,9 @@ function App() {
       showMsg('スプレッドシートへの保存に失敗しました。');
     } finally {
       setIsSyncing(false);
+      setGlobalLoading(false);
     }
-  }, [ingredients, showMsg]);
+  }, [ingredients, setGlobalLoading, showMsg]);
 
   const handleAddIngredient = (ingredient: Ingredient): boolean => {
     const newIngredient = {
@@ -122,7 +130,7 @@ function App() {
     };
     const addedIngredient = addIngredient(newIngredient);
     if (addedIngredient) {
-      setFilterCategory(addedIngredient.category);
+      setFilterCategory('すべて');
       showSaveToast(addedIngredient.name);
       return true;
     }
@@ -141,7 +149,7 @@ function App() {
   }, [ingredients, filterCategory]);
 
   const ingredientFormCategories = useMemo(() => {
-    return fetchedCategories.length > 0 ? fetchedCategories.map(cat => cat.name) : ['伝言'];
+    return fetchedCategories.length > 0 ? fetchedCategories.map(cat => cat.name) : ['TODO'];
   }, [fetchedCategories]);
 
   return (
@@ -185,20 +193,21 @@ function App() {
             </div>
           </div>
           {/* ここで確実に渡す */}
-          <IngredientList 
-            ingredients={filteredIngredients} 
-            onRemove={removeIngredient} 
-            setIngredients={setIngredients} 
+          <IngredientList
+            ingredients={filteredIngredients}
+            onRemove={removeIngredient}
+            setIngredients={setIngredients}
             showMsg={showMsg}
             onSync={handleSync}
             isSyncing={isSyncing}
             syncError={syncError}
             setSyncError={setSyncError}
+            setGlobalLoading={setGlobalLoading}
           />
         </div>
-        <IngredientForm 
-          onSubmit={handleAddIngredient} 
-          availableCategories={ingredientFormCategories} 
+        <IngredientForm
+          onSubmit={handleAddIngredient}
+          availableCategories={ingredientFormCategories}
           defaultCategory={filterCategory}
         />
         {/* --- 猫のローディングモーダル --- */}
@@ -206,13 +215,14 @@ function App() {
           <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-gray-900 bg-opacity-60 backdrop-blur-sm">
             <div className="bg-white p-8 rounded-2xl shadow-2xl flex flex-col items-center">
               {/* ここに既存の猫画像コンポーネント、または <img> タグ */}
-              <img 
-                src="/cat_loading.gif" 
-                alt="Loading..." 
+              <img
+                src="/cat_loading.gif"
+                alt="Loading..."
                 className="w-32 h-32 mb-4"
               />
               <p className="text-gray-600 font-bold animate-pulse">
-                スプレッドシートから最新情報を取得中...
+                {/* スプレッドシートから最新情報を取得中... */}
+                {loadingMessage} {/* ← 固定文字から変数に変更 */}
               </p>
             </div>
           </div>
@@ -233,11 +243,10 @@ function App() {
                 type="button"
                 onClick={handleSync}
                 disabled={isSyncing}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
-                  isSyncing
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap ${isSyncing
                     ? 'bg-gray-400 text-white cursor-not-allowed'
                     : 'bg-green-600 text-white hover:bg-green-700'
-                }`}
+                  }`}
               >
                 <Save className="w-4 h-4" />
                 {isSyncing ? '同期中...' : 'スプレッドシートに保存'}
@@ -259,7 +268,7 @@ function App() {
             </div>
           )}
         </div>
-      )}      
+      )}
     </Layout>
   );
 }
