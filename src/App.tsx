@@ -1,12 +1,11 @@
-import { useState, useMemo, useCallback } from 'react';
-import { useEffect } from 'react';
-import { useRef } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import { Save, X } from 'lucide-react';
 import { Layout } from './components/Layout';
 import { IngredientForm } from './components/IngredientForm';
 import { IngredientList } from './components/IngredientList';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { Ingredient, Category, FetchedCategory } from './types/Ingredient';
-import { fetchIngredientsFromSpreadsheet } from './api/spreadsheet';
+import { fetchIngredientsFromSpreadsheet, syncIngredientsToSpreadsheet } from './api/spreadsheet';
 import { CategoryList } from './components/CategoryList';
 
 function App() {
@@ -15,12 +14,54 @@ function App() {
   const [fetchedCategories, setFetchedCategories] = useState<FetchedCategory[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isInitialLoading, setIsInitialLoading] = useState(false); // 読み込み中フラグ
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [saveToastItemName, setSaveToastItemName] = useState<string | null>(null);
 
   const [msg, setMsg] = useState('');
-    const showMsg = (text: string) => {
-      setMsg(text);
-      setTimeout(() => setMsg(''), 3000);
-  };
+  const msgTimerRef = useRef<number | null>(null);
+  const saveToastTimerRef = useRef<number | null>(null);
+
+  const showMsg = useCallback((text: string) => {
+    if (msgTimerRef.current !== null) {
+      window.clearTimeout(msgTimerRef.current);
+    }
+    setMsg(text);
+    msgTimerRef.current = window.setTimeout(() => {
+      setMsg('');
+      msgTimerRef.current = null;
+    }, 3000);
+  }, []);
+
+  const dismissSaveToast = useCallback(() => {
+    if (saveToastTimerRef.current !== null) {
+      window.clearTimeout(saveToastTimerRef.current);
+      saveToastTimerRef.current = null;
+    }
+    setSaveToastItemName(null);
+  }, []);
+
+  const showSaveToast = useCallback((itemName: string) => {
+    if (saveToastTimerRef.current !== null) {
+      window.clearTimeout(saveToastTimerRef.current);
+    }
+    setSaveToastItemName(itemName);
+    saveToastTimerRef.current = window.setTimeout(() => {
+      setSaveToastItemName(null);
+      saveToastTimerRef.current = null;
+    }, 10000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (msgTimerRef.current !== null) {
+        window.clearTimeout(msgTimerRef.current);
+      }
+      if (saveToastTimerRef.current !== null) {
+        window.clearTimeout(saveToastTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleCategoriesFetched = useCallback((categories: FetchedCategory[]) => {
     setFetchedCategories(categories);
@@ -52,7 +93,27 @@ function App() {
       }
     };
     initData();
-  }, [setIngredients]);
+  }, [setIngredients, showMsg]);
+
+  const handleSync = useCallback(async () => {
+    if (saveToastTimerRef.current !== null) {
+      window.clearTimeout(saveToastTimerRef.current);
+      saveToastTimerRef.current = null;
+    }
+    setIsSyncing(true);
+    setSyncError(null);
+    try {
+      await syncIngredientsToSpreadsheet(ingredients);
+      setSaveToastItemName(null);
+      showMsg('アイテムがスプレッドシートに正常に同期されました。');
+    } catch (err) {
+      console.error('同期エラー:', err);
+      setSyncError('アイテムのスプレッドシートへの同期に失敗しました。');
+      showMsg('スプレッドシートへの保存に失敗しました。');
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [ingredients, showMsg]);
 
   const handleAddIngredient = (ingredient: Ingredient): boolean => {
     const newIngredient = {
@@ -62,6 +123,7 @@ function App() {
     const addedIngredient = addIngredient(newIngredient);
     if (addedIngredient) {
       setFilterCategory(addedIngredient.category);
+      showSaveToast(addedIngredient.name);
       return true;
     }
     return false;
@@ -128,6 +190,10 @@ function App() {
             onRemove={removeIngredient} 
             setIngredients={setIngredients} 
             showMsg={showMsg}
+            onSync={handleSync}
+            isSyncing={isSyncing}
+            syncError={syncError}
+            setSyncError={setSyncError}
           />
         </div>
         <IngredientForm 
@@ -152,9 +218,46 @@ function App() {
           </div>
         )}
       </div>
-      {msg && (
-        <div className="fixed bottom-5 right-5 z-[100] bg-gray-800 text-white px-4 py-2 rounded-lg shadow-lg border border-gray-600">
-          {msg}
+      {(saveToastItemName || msg) && (
+        <div className="fixed bottom-5 right-5 z-[100] flex flex-col items-end gap-2 max-w-sm">
+          {saveToastItemName && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="bg-white text-gray-800 px-4 py-3 rounded-lg shadow-xl border border-gray-200 flex items-center gap-3"
+            >
+              <span className="text-sm font-medium">
+                「{saveToastItemName}」を追加しました
+              </span>
+              <button
+                type="button"
+                onClick={handleSync}
+                disabled={isSyncing}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
+                  isSyncing
+                    ? 'bg-gray-400 text-white cursor-not-allowed'
+                    : 'bg-green-600 text-white hover:bg-green-700'
+                }`}
+              >
+                <Save className="w-4 h-4" />
+                {isSyncing ? '同期中...' : 'スプレッドシートに保存'}
+              </button>
+              <button
+                type="button"
+                onClick={dismissSaveToast}
+                disabled={isSyncing}
+                aria-label="閉じる"
+                className="text-gray-400 hover:text-gray-600 disabled:opacity-50 p-1 rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+          {msg && (
+            <div className="bg-gray-800 text-white px-4 py-2 rounded-lg shadow-lg border border-gray-600">
+              {msg}
+            </div>
+          )}
         </div>
       )}      
     </Layout>

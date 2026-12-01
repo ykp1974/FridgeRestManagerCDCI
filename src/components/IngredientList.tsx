@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Ingredient } from '../types/Ingredient';
 // import { useLocalStorage } from '../hooks/useLocalStorage';
-import { syncIngredientsToSpreadsheet, fetchIngredientsFromSpreadsheet } from '../api/spreadsheet';
+import { fetchIngredientsFromSpreadsheet } from '../api/spreadsheet';
 import { getDaysUntilExpiry } from '../utils/dateUtils';
 import { IngredientItem } from './IngredientItem';
 import { MultiSelectSearchButton } from './MultiSelectSearchButton';
@@ -13,33 +13,24 @@ interface IngredientListProps {
   // ここを (data: Ingredient[]) => void にして、フックの関数と型を合わせます
   setIngredients: (ingredients: Ingredient[]) => void;
   showMsg: (text: string) => void;
+  onSync: () => Promise<void>;
+  isSyncing: boolean;
+  syncError: string | null;
+  setSyncError: (error: string | null) => void;
 }
 
-export function IngredientList({ ingredients, onRemove, setIngredients, showMsg }: IngredientListProps) {
+export function IngredientList({
+  ingredients,
+  onRemove,
+  setIngredients,
+  showMsg,
+  onSync,
+  isSyncing,
+  syncError,
+  setSyncError,
+}: IngredientListProps) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [isSyncing, setIsSyncing] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [syncError, setSyncError] = useState<string | null>(null);
-
-  // useLocalStorage から同期用のデータを取得
-  // const { ingredients: storedIngredients } = useLocalStorage();
-
-  const handleSync = async () => {
-    setIsSyncing(true);
-    setSyncError(null);
-    try {
-      // await syncIngredientsToSpreadsheet(storedIngredients);
-      await syncIngredientsToSpreadsheet(ingredients);
-
-      showMsg('アイテムがスプレッドシートに正常に同期されました。');
-      
-    } catch (error) {
-      console.error('同期エラー:', error);
-      setSyncError('アイテムのスプレッドシートへの同期に失敗しました。');
-    } finally {
-      setIsSyncing(false);
-    }
-  };
 
   const handleLoad = async () => {
     if (!confirm('スプレッドシートから最新データを読み込みますか？\n現在のリストは上書きされます。')) {
@@ -110,7 +101,7 @@ export function IngredientList({ ingredients, onRemove, setIngredients, showMsg 
         </button>
 
         <button
-          onClick={handleSync}
+          onClick={onSync}
           className={`px-4 py-2 text-sm font-medium rounded-md transition-colors
             ${isSyncing
               ? 'bg-gray-400 text-white cursor-not-allowed'
